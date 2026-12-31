@@ -1,0 +1,247 @@
+{
+  "info": {
+    "_postman_id": "9f58da84-5f94-46f0-9966-072deeb8c121",
+    "name": "Stockroom Order Management",
+    "description": "Sequential integration checks for auth and roles, tenant isolation, integer-cent products, transactional stock, order idempotency, and the migration-backed API schema. Uses collection variables; run in order against a disposable test instance.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080/api" },
+    { "key": "password", "value": "Postman-Test-Password-42" },
+    { "key": "runTag", "value": "" },
+    { "key": "shopAEmail", "value": "" },
+    { "key": "managerAEmail", "value": "" },
+    { "key": "cashierAEmail", "value": "" },
+    { "key": "shopBEmail", "value": "" },
+    { "key": "managerBEmail", "value": "" },
+    { "key": "adminToken", "value": "" },
+    { "key": "managerToken", "value": "" },
+    { "key": "cashierToken", "value": "" },
+    { "key": "cashierId", "value": "" },
+    { "key": "shopBToken", "value": "" },
+    { "key": "managerBToken", "value": "" },
+    { "key": "shopAId", "value": "" },
+    { "key": "shopBId", "value": "" },
+    { "key": "productId", "value": "" },
+    { "key": "scarceProductId", "value": "" },
+    { "key": "orderId", "value": "" },
+    { "key": "idempotencyKey", "value": "" },
+    { "key": "sku", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "1 · Register Shop A and verify migrated schema",
+      "event": [
+        { "listen": "prerequest", "script": { "type": "text/javascript", "exec": [
+          "const tag = Date.now().toString();",
+          "pm.collectionVariables.set('runTag', tag);",
+          "pm.collectionVariables.set('shopAEmail', `admin-a-${tag}@example.test`);",
+          "pm.collectionVariables.set('managerAEmail', `manager-a-${tag}@example.test`);",
+          "pm.collectionVariables.set('cashierAEmail', `cashier-a-${tag}@example.test`);",
+          "pm.collectionVariables.set('shopBEmail', `admin-b-${tag}@example.test`);",
+          "pm.collectionVariables.set('managerBEmail', `manager-b-${tag}@example.test`);",
+          "pm.collectionVariables.set('sku', `SKU-${tag}`);",
+          "pm.collectionVariables.set('idempotencyKey', `order-${tag}`);"
+        ] } },
+        { "listen": "test", "script": { "type": "text/javascript", "exec": [
+          "pm.test('shop registration succeeds against the migration-backed schema', () => pm.response.to.have.status(201));",
+          "const body = pm.response.json();",
+          "pm.test('registration returns ADMIN, shop ID and token', () => { pm.expect(body.role).to.eql('ADMIN'); pm.expect(body.shopId).to.be.a('number'); pm.expect(body.accessToken).to.be.a('string').and.not.empty; });",
+          "pm.collectionVariables.set('adminToken', body.accessToken);",
+          "pm.collectionVariables.set('shopAId', String(body.shopId));"
+        ] } }
+      ],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"shopName\": \"Postman Shop A {{runTag}}\",\n  \"email\": \"{{shopAEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register-shop" }
+    },
+    {
+      "name": "2 · Login returns role and token",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('login succeeds', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json();",
+        "pm.test('login includes ADMIN role and the same shop', () => { pm.expect(body.role).to.eql('ADMIN'); pm.expect(String(body.shopId)).to.eql(pm.collectionVariables.get('shopAId')); });",
+        "pm.collectionVariables.set('adminToken', body.accessToken);"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{shopAEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login" }
+    },
+    {
+      "name": "2a · Wrong password is rejected",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('wrong password returns 401', () => pm.response.to.have.status(401));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{shopAEmail}}\",\n  \"password\": \"definitely-the-wrong-password\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login" }
+    },
+    {
+      "name": "3 · ADMIN creates manager",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('ADMIN can create MANAGER', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json();",
+        "pm.test('employee response omits password hash', () => pm.expect(body).not.to.have.property('passwordHash'));"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{managerAEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"MANAGER\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/users" }
+    },
+    {
+      "name": "4 · ADMIN creates cashier",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ADMIN can create CASHIER', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('cashierId', String(pm.response.json().id));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{cashierAEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"CASHIER\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/users" }
+    },
+    {
+      "name": "5 · Manager login",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('manager can log in', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json(); pm.expect(body.role).to.eql('MANAGER'); pm.collectionVariables.set('managerToken', body.accessToken);"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{managerAEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login" }
+    },
+    {
+      "name": "6 · MANAGER creates integer-cent product",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('MANAGER can create product', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json();",
+        "pm.test('price is integer cents and stock is nonnegative', () => { pm.expect(body.priceCents).to.eql(725); pm.expect(Number.isInteger(body.priceCents)).to.eql(true); pm.expect(body.stock).to.eql(8); });",
+        "pm.collectionVariables.set('productId', String(body.id));"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Main test product\",\n  \"priceCents\": 725,\n  \"stock\": 8\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "7 · Duplicate SKU in Shop A is rejected",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('duplicate shop SKU returns 409', () => pm.response.to.have.status(409));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Duplicate SKU\",\n  \"priceCents\": 400,\n  \"stock\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "7a · Negative price is rejected",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('negative price returns 400', () => pm.response.to.have.status(400));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"NEGATIVE-{{runTag}}\",\n  \"name\": \"Invalid price\",\n  \"priceCents\": -1,\n  \"stock\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "8 · ADMIN product create is forbidden",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ADMIN cannot create products', () => pm.response.to.have.status(403));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"ADMIN-{{runTag}}\",\n  \"name\": \"Forbidden\",\n  \"priceCents\": 1,\n  \"stock\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "9 · Cashier login",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('cashier can log in', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json(); pm.expect(body.role).to.eql('CASHIER'); pm.collectionVariables.set('cashierToken', body.accessToken);"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{cashierAEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login" }
+    },
+    {
+      "name": "10 · CASHIER product update is forbidden; product view is allowed",
+      "item": [
+        { "name": "CASHIER cannot create product", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('CASHIER cannot create products', () => pm.response.to.have.status(403));"] } }], "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"CASHIER-{{runTag}}\",\n  \"name\": \"Forbidden\",\n  \"priceCents\": 1,\n  \"stock\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" } },
+        { "name": "CASHIER cannot update product", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('CASHIER cannot update products', () => pm.response.to.have.status(403));"] } }], "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"stock\": 50\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products/{{productId}}" } },
+        { "name": "CASHIER can view own products", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('CASHIER can view products in own shop', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().some((p) => String(p.id) === pm.collectionVariables.get('productId'))).to.eql(true); });"] } }], "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }], "url": "{{baseUrl}}/products" } }
+      ]
+    },
+    {
+      "name": "11 · MANAGER cannot manage employees",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('MANAGER cannot list employees', () => pm.response.to.have.status(403));"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }], "url": "{{baseUrl}}/users" }
+    },
+    {
+      "name": "12 · Register Shop B",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('second shop registration succeeds', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json(); pm.collectionVariables.set('shopBToken', body.accessToken); pm.collectionVariables.set('shopBId', String(body.shopId));"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"shopName\": \"Postman Shop B {{runTag}}\",\n  \"email\": \"{{shopBEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/register-shop" }
+    },
+    {
+      "name": "13 · Shop B ADMIN creates its manager",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('Shop B ADMIN can create its manager', () => pm.response.to.have.status(201));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{shopBToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{managerBEmail}}\",\n  \"password\": \"{{password}}\",\n  \"role\": \"MANAGER\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/users" }
+    },
+    {
+      "name": "14 · Shop B manager login",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('Shop B manager can log in', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json(); pm.expect(body.role).to.eql('MANAGER'); pm.collectionVariables.set('managerBToken', body.accessToken);"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{managerBEmail}}\",\n  \"password\": \"{{password}}\"\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/auth/login" }
+    },
+    {
+      "name": "15 · Same SKU is allowed in Shop B",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('the same SKU is unique only within a shop', () => { pm.response.to.have.status(201); pm.expect(String(pm.response.json().shopId)).to.eql(pm.collectionVariables.get('shopBId')); });"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{managerBToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Shop B matching SKU\",\n  \"priceCents\": 725,\n  \"stock\": 3\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "16 · Shop B cannot read Shop A product",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('cross-shop product lookup returns 404', () => pm.response.to.have.status(404));"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{shopBToken}}" }], "url": "{{baseUrl}}/products/{{productId}}" }
+    },
+    {
+      "name": "17 · MANAGER creates a scarce product for rollback check",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('scarce product setup succeeds', () => pm.response.to.have.status(201));",
+        "pm.collectionVariables.set('scarceProductId', String(pm.response.json().id));"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"sku\": \"SCARCE-{{runTag}}\",\n  \"name\": \"Scarce rollback product\",\n  \"priceCents\": 100,\n  \"stock\": 1\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "18 · ADMIN cannot create an order",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('ADMIN cannot create orders', () => pm.response.to.have.status(403));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }, { "key": "Idempotency-Key", "value": "admin-{{runTag}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 1 }]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "19 · Insufficient second item rolls back all stock",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('order with one insufficient item returns 409', () => pm.response.to.have.status(409));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Idempotency-Key", "value": "rollback-{{runTag}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [\n    { \"productId\": {{productId}}, \"quantity\": 2 },\n    { \"productId\": {{scarceProductId}}, \"quantity\": 2 }\n  ]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "20 · Verify rollback left both stocks unchanged",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('product list is available', () => pm.response.to.have.status(200));",
+        "const products = pm.response.json();",
+        "pm.test('main product stock rolled back to 8', () => pm.expect(products.find((p) => String(p.id) === pm.collectionVariables.get('productId')).stock).to.eql(8));",
+        "pm.test('scarce product stock stayed at 1', () => pm.expect(products.find((p) => String(p.id) === pm.collectionVariables.get('scarceProductId')).stock).to.eql(1));"
+      ] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }], "url": "{{baseUrl}}/products" }
+    },
+    {
+      "name": "21 · CASHIER places order with idempotency key",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('cashier order succeeds', () => pm.response.to.have.status(201));",
+        "const body = pm.response.json();",
+        "pm.test('order and item values are present and server-priced', () => { pm.expect(body.id).to.be.a('number'); pm.expect(body.items).to.have.length(1); pm.expect(body.items[0].quantity).to.eql(2); pm.expect(body.items[0].unitPriceCents).to.eql(725); pm.expect(body.totalCents).to.eql(1450); });",
+        "pm.collectionVariables.set('orderId', String(body.id));"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 2 }]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "22 · Repeat same key and body returns same order",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('identical retry succeeds with original order ID', () => { pm.response.to.have.status(201); pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get('orderId')); });"
+      ] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 2 }]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "23 · Changed body with same key returns 422",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('same key with changed body returns 422', () => pm.response.to.have.status(422));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 3 }]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "24 · New key with insufficient stock returns 409",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('insufficient stock returns 409', () => pm.response.to.have.status(409));"] } }],
+      "request": { "method": "POST", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }, { "key": "Idempotency-Key", "value": "insufficient-{{runTag}}" }, { "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"items\": [{ \"productId\": {{productId}}, \"quantity\": 100 }]\n}", "options": { "raw": { "language": "json" } } }, "url": "{{baseUrl}}/orders" }
+    },
+    {
+      "name": "25 · Shop B cannot read Shop A order",
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('cross-shop order lookup returns 404', () => pm.response.to.have.status(404));"] } }],
+      "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{shopBToken}}" }], "url": "{{baseUrl}}/orders/{{orderId}}" }
+    },
+    {
+      "name": "26 · Final stock and order scope",
+      "item": [
+        { "name": "Shop A stock is 6", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["const p = pm.response.json().find((item) => String(item.id) === pm.collectionVariables.get('productId')); pm.test('successful order reduced stock once', () => pm.expect(p.stock).to.eql(6));"] } }], "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{managerToken}}" }], "url": "{{baseUrl}}/products" } },
+        { "name": "Cashier order history contains exactly the created order", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["const orders = pm.response.json(); pm.test('own order history includes created order once', () => { pm.response.to.have.status(200); pm.expect(orders.filter((order) => String(order.id) === pm.collectionVariables.get('orderId')).length).to.eql(1); });"] } }], "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }], "url": "{{baseUrl}}/orders" } }
+      ]
+    },
+    {
+      "name": "27 · Deactivation blocks the old token",
+      "item": [
+        { "name": "ADMIN deactivates Shop A cashier", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('cashier is deactivated', () => { pm.response.to.have.status(200); pm.expect(pm.response.json().active).to.eql(false); });"] } }], "request": { "method": "PATCH", "header": [{ "key": "Authorization", "value": "Bearer {{adminToken}}" }], "url": "{{baseUrl}}/users/{{cashierId}}/deactivate" } },
+        { "name": "previous cashier token now returns 401", "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": ["pm.test('deactivated user token is rejected', () => pm.response.to.have.status(401));"] } }], "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{cashierToken}}" }], "url": "{{baseUrl}}/products" } }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U shop -d shop']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: shop
+      DB_PASSWORD: shop
+      DB_NAME: shop
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env or the shell environment before starting Compose}
+    ports:
+      - '3000:3000'
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build: ./frontend
+    ports:
+      - '8080:80'
+    depends_on:
+      - api
+
+  db-test:
+    profiles: ['e2e']
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U shop -d shop_test']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api-test:
+    profiles: ['e2e']
+    build: ./backend
+    environment:
+      PORT: 3000
+      DB_HOST: db-test
+      DB_PORT: 5432
+      DB_USER: shop
+      DB_PASSWORD: shop
+      DB_NAME: shop_test
+      JWT_SECRET: e2e-only-secret-with-at-least-32-characters
+    ports:
+      - '3001:3000'
+    depends_on:
+      db-test:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
