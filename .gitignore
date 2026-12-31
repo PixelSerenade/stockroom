@@ -9,3 +9,5 @@ npm-debug.log*
 coverage/
 **/coverage/
 *.tsbuildinfo
+/AGENTS.md
+/.codex/
